@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { loadGames } from './validate_games.mjs';
 
-const FEATURES = ['catalogue', 'backup', 'quota'];
+const FEATURES = ['catalogue', 'backup', 'quota', 'content'];
 
 export function selectGames(games, feature, selectedGame = '') {
   if (!FEATURES.includes(feature)) throw new Error(`Unknown feature: ${feature}`);

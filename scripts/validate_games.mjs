@@ -88,6 +88,17 @@ export function validateGame(game, filename, currentSchema = schema) {
       errors.push('$.catalogue.emitCommand must stay within the game repository');
     }
   }
+  if (game?.content) {
+    for (const [field, value] of [
+      ['buildCommand', game.content.buildCommand],
+      ['signScript', game.content.signScript],
+    ]) {
+      const parts = typeof value === 'string' ? value.split('/') : [];
+      if (parts.includes('..') || parts.includes('.')) {
+        errors.push(`$.content.${field} must stay within the game repository`);
+      }
+    }
+  }
   const collections = new Set(game?.backup?.collections ?? []);
   for (const collection of game?.backup?.atomicCollections ?? []) {
     if (!collections.has(collection)) {

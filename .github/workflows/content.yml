@@ -1,0 +1,192 @@
+name: Content publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: Game id from the registry
+        type: string
+        required: true
+      action:
+        description: Operation
+        type: choice
+        options: [publish, rollback]
+        required: true
+      channel:
+        description: Content channel
+        type: choice
+        options: [stable, canary]
+        required: true
+      canary_percent:
+        description: Percentage of installs for canary (integer 0–100)
+        type: number
+        default: 10
+        required: true
+      rollback_version:
+        description: Existing contentVersion in this channel (rollback only)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.games.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - id: games
+        env:
+          SELECTED_GAME: ${{ inputs.game }}
+        run: |
+          args=(--feature content --game "$SELECTED_GAME")
+          matrix="$(node scripts/game_matrix.mjs "${args[@]}")"
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  content:
+    needs: setup
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: content-${{ inputs.game }}
+      cancel-in-progress: false
+    environment: content-publishing
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate dispatch inputs
+        env:
+          CONTENT_ACTION: ${{ inputs.action }}
+          CONTENT_CHANNEL: ${{ inputs.channel }}
+          CANARY_PERCENT: ${{ inputs.canary_percent }}
+          ROLLBACK_VERSION: ${{ inputs.rollback_version }}
+        run: |
+          set -euo pipefail
+          if [[ "$CONTENT_CHANNEL" != "stable" && "$CONTENT_CHANNEL" != "canary" ]]; then
+            echo "Invalid content channel."
+            exit 1
+          fi
+          if [[ "$CONTENT_ACTION" == "publish" ]]; then
+            if [[ ! "$CANARY_PERCENT" =~ ^(0|[1-9][0-9]?|100)$ ]]; then
+              echo "Canary percentage must be an integer from 0 through 100."
+              exit 1
+            fi
+          elif [[ "$CONTENT_ACTION" == "rollback" ]]; then
+            if [[ ! "$ROLLBACK_VERSION" =~ ^[1-9][0-9]*$ ]]; then
+              echo "Rollback version must be a positive integer."
+              exit 1
+            fi
+          else
+            echo "Invalid content action."
+            exit 1
+          fi
+      - name: Check Cloudflare secrets
+        id: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || missing+=(CLOUDFLARE_API_TOKEN)
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] || missing+=(CLOUDFLARE_ACCOUNT_ID)
+          if ((${#missing[@]})); then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Content operation skipped"
+              echo
+              echo "Required Cloudflare secret(s) are not configured: ${missing[*]}."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.cloudflare.outputs.configured == 'true'
+        with:
+          repository: ${{ matrix.game.repo }}
+          ref: ${{ matrix.game.ref }}
+          path: game
+          ssh-key: ${{ secrets[format('{0}_REPO_DEPLOY_KEY', matrix.game.secretPrefix)] }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        if: steps.cloudflare.outputs.configured == 'true'
+        with:
+          node-version: "22"
+      - uses: subosito/flutter-action@v2
+        if: inputs.action == 'publish' && steps.cloudflare.outputs.configured == 'true' && matrix.game.toolchain == 'flutter'
+        with:
+          flutter-version: ${{ matrix.game.flutterVersion }}
+          channel: stable
+          cache: true
+      - name: Build content
+        if: inputs.action == 'publish' && steps.cloudflare.outputs.configured == 'true'
+        working-directory: game
+        env:
+          CONTENT_BUILD_COMMAND: ${{ matrix.game.content.buildCommand }}
+        run: |
+          set -euo pipefail
+          "$CONTENT_BUILD_COMMAND"
+      - name: Sign content manifest
+        id: signing
+        if: inputs.action == 'publish' && steps.cloudflare.outputs.configured == 'true'
+        working-directory: game
+        env:
+          CONTENT_SIGNING_PRIVATE_KEY: ${{ secrets[format('{0}_CONTENT_SIGNING_PRIVATE_KEY', matrix.game.secretPrefix)] }}
+          SIGN_SCRIPT: ${{ matrix.game.content.signScript }}
+          CHANNEL: ${{ inputs.channel }}
+          CANARY_PERCENT: ${{ inputs.canary_percent }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CONTENT_SIGNING_PRIVATE_KEY" ]]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Content publish skipped"
+              echo
+              echo "The game-specific content signing secret is not configured."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node "$SIGN_SCRIPT" \
+            --sign build/content/manifest.json \
+            --out build/content/signed.json \
+            --channel "$CHANNEL" \
+            --canary-percent "$CANARY_PERCENT"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Upload signed content
+        if: inputs.action == 'publish' && steps.cloudflare.outputs.configured == 'true' && steps.signing.outputs.signed == 'true'
+        working-directory: game
+        env:
+          SIGN_SCRIPT: ${{ matrix.game.content.signScript }}
+          CHANNEL: ${{ inputs.channel }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONTENT_KV_NAMESPACE_ID: ${{ matrix.game.content.kvNamespaceId }}
+        run: |
+          set -euo pipefail
+          node "$SIGN_SCRIPT" --upload build/content --channel "$CHANNEL"
+      - name: Roll back content
+        if: inputs.action == 'rollback' && steps.cloudflare.outputs.configured == 'true'
+        working-directory: game
+        env:
+          SIGN_SCRIPT: ${{ matrix.game.content.signScript }}
+          CHANNEL: ${{ inputs.channel }}
+          ROLLBACK_VERSION: ${{ inputs.rollback_version }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONTENT_KV_NAMESPACE_ID: ${{ matrix.game.content.kvNamespaceId }}
+        run: |
+          set -euo pipefail
+          node "$SIGN_SCRIPT" --rollback "$ROLLBACK_VERSION" --channel "$CHANNEL"

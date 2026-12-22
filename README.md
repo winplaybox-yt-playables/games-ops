@@ -13,16 +13,28 @@ Live player and leaderboard data stays in Firestore and is written by each game'
 3. Add the secrets listed below for the game's `secretPrefix`. The game checkout uses HTTPS when its repository is public and the deploy-key secret is empty.
 4. Open a pull request and ensure the registry validator and Node tests pass.
 
+## Content publishing
+
+For a game with `content.enabled: true`, dispatch **Actions → Content publish**
+from `main`, select the game, and choose `publish` or `rollback`. Publishing
+builds content with the registry's `content.buildCommand`, signs the manifest
+with the game's `<PREFIX>_CONTENT_SIGNING_PRIVATE_KEY`, and uploads it to the
+configured Workers KV namespace. Rollback restores an archived signed
+revision to the selected channel. The game repository supplies
+`content.signScript`; neither the private signing key nor player data belongs
+in this repository or workflow logs.
+
 ## Secrets
 
 | Secret | Purpose |
 |---|---|
 | `<PREFIX>_FIRESTORE_SA_JSON` | Service account JSON for the game's Firestore operations. Grant only the permissions needed for enabled jobs; restore apply requires write access. |
+| `<PREFIX>_CONTENT_SIGNING_PRIVATE_KEY` | Ed25519 private key used only to sign that game's content manifest. |
 | `<PREFIX>_REPO_DEPLOY_KEY` | Read-only deploy key for a private game repository. Not needed for public repositories. |
 | `BACKUPS_DEPLOY_KEY` | Write deploy key for the private `games-backups` repository. |
 | `BACKUP_AGE_IDENTITY` | Private age identity used only to decrypt a backup during restore. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account identifier for quota checks. |
-| `CLOUDFLARE_API_TOKEN` | Cloudflare Account Analytics read-only token for quota checks. |
+| `CLOUDFLARE_API_TOKEN` | Scoped Cloudflare token for KV publishing and Account Analytics quota checks. |
 
 Configure secrets in GitHub; never commit them or print them in logs.
 
