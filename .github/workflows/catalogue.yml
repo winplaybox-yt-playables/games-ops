@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - id: games
@@ -58,7 +58,7 @@ jobs:
           path: game
           ssh-key: ${{ secrets[format('{0}_REPO_DEPLOY_KEY', matrix.game.secretPrefix)] }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - uses: subosito/flutter-action@v2
