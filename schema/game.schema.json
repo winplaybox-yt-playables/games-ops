@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Games ops registry entry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "repo",
+    "ref",
+    "secretPrefix",
+    "firebaseProjectId",
+    "workerName",
+    "toolchain",
+    "catalogue",
+    "backup",
+    "quota"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    },
+    "ref": {
+      "type": "string",
+      "minLength": 1
+    },
+    "secretPrefix": {
+      "type": "string",
+      "pattern": "^[A-Z0-9_]+$"
+    },
+    "firebaseProjectId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]+$"
+    },
+    "workerName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "toolchain": {
+      "type": "string",
+      "enum": ["flutter", "node"]
+    },
+    "flutterVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "catalogue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "emitCommand": {
+          "type": "string",
+          "pattern": "^tool/ops/[A-Za-z0-9_./-]+\\.sh$"
+        },
+        "collection": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,62}$"
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "collections",
+        "subcollectionParents",
+        "atomicCollections",
+        "retentionDays"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "collections": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,62}$"
+          }
+        },
+        "subcollectionParents": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,62}$"
+          }
+        },
+        "atomicCollections": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,62}$"
+          }
+        },
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "quota": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "toolchain": {
+            "const": "flutter"
+          }
+        }
+      },
+      "then": {
+        "required": ["flutterVersion"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "catalogue": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "catalogue": {
+            "required": ["emitCommand", "collection"]
+          }
+        }
+      }
+    }
+  ]
+}
