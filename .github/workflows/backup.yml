@@ -91,7 +91,8 @@ jobs:
           set -euo pipefail
           date_utc="$(date -u +%Y-%m-%d)"
           temp_dir="$RUNNER_TEMP/${GAME_ID}-backup"
-          mkdir -m 700 -p "$temp_dir"
+          mkdir -p "$temp_dir"
+          chmod 700 "$temp_dir"
           plain="$temp_dir/${date_utc}.json.gz"
           encrypted="$temp_dir/${date_utc}.json.gz.age"
           trap 'rm -f "$plain"' EXIT
@@ -105,11 +106,13 @@ jobs:
           result="$(node scripts/firestore_backup.mjs "${args[@]}")"
           age -r "$(cat config/age-recipient.txt)" -o "$encrypted" "$plain"
           rm -f "$plain"
-          printf 'date=%s\n' "$date_utc" >> "$GITHUB_OUTPUT"
-          printf 'filename=%s\n' "${date_utc}.json.gz.age" >> "$GITHUB_OUTPUT"
-          printf 'encrypted=%s\n' "$encrypted" >> "$GITHUB_OUTPUT"
-          printf 'bytes=%s\n' "$(stat -c%s "$encrypted")" >> "$GITHUB_OUTPUT"
-          printf 'result=%s\n' "$result" >> "$GITHUB_OUTPUT"
+          {
+            printf 'date=%s\n' "$date_utc"
+            printf 'filename=%s\n' "${date_utc}.json.gz.age"
+            printf 'encrypted=%s\n' "$encrypted"
+            printf 'bytes=%s\n' "$(stat -c%s "$encrypted")"
+            printf 'result=%s\n' "$result"
+          } >> "$GITHUB_OUTPUT"
       - uses: webfactory/ssh-agent@v0.9.0
         if: steps.auth.outputs.configured == 'true'
         with:

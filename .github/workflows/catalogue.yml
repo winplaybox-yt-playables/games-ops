@@ -95,7 +95,10 @@ jobs:
           EMIT_COMMAND: ${{ matrix.game.catalogue.emitCommand }}
         run: |
           set -euo pipefail
-          env -u FIRESTORE_SA_JSON bash -c 'cd game && "$EMIT_COMMAND"' |
+          (
+            cd game
+            env -u FIRESTORE_SA_JSON "$EMIT_COMMAND"
+          ) |
             node scripts/seed_catalogue.mjs \
               --project "$FIRESTORE_PROJECT_ID" \
               --collection "$CATALOGUE_COLLECTION"

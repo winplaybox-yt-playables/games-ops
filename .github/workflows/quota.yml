@@ -96,8 +96,8 @@ jobs:
           set -euo pipefail
           date_utc="$(date -u +%Y-%m-%d)"
           title="[Ops] Cloudflare quota threshold: ${GAME_ID} (${date_utc})"
-          body="$(printf 'Cloudflare usage for game `%s` reached the configured quota threshold on %s UTC.\n\nRun: %s/%s/actions/runs/%s\n' "$GAME_ID" "$date_utc" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
-          existing="$(gh issue list --state open --search "${GAME_ID} Cloudflare quota threshold" --json number --jq '.[0].number')"
+          body="$(printf 'Cloudflare usage for game %s reached the configured quota threshold on %s UTC.\n\nRun: %s/%s/actions/runs/%s\n' "$GAME_ID" "$date_utc" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+          existing="$(gh issue list --state open --search "${GAME_ID} Cloudflare quota threshold" --json number --jq ".[0].number")"
           if [[ -n "$existing" ]]; then
             gh issue comment "$existing" --body "$body"
           else
