@@ -66,6 +66,28 @@
         }
       }
     },
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "buildCommand", "signScript", "kvNamespaceId"],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "buildCommand": {
+          "type": "string",
+          "pattern": "^tool/[A-Za-z0-9_./-]+\\.sh$"
+        },
+        "signScript": {
+          "type": "string",
+          "pattern": "^tool/[A-Za-z0-9_./-]+\\.mjs$"
+        },
+        "kvNamespaceId": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{32}$"
+        }
+      }
+    },
     "backup": {
       "type": "object",
       "additionalProperties": false,

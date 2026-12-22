@@ -12,6 +12,12 @@
     "emitCommand": "tool/ops/emit_catalogue.sh",
     "collection": "competitive_catalogue"
   },
+  "content": {
+    "enabled": true,
+    "buildCommand": "tool/ops/build_content.sh",
+    "signScript": "tool/sign_manifest.mjs",
+    "kvNamespaceId": "e4da7791c4374d8ab985237c1137bee1"
+  },
   "backup": {
     "enabled": true,
     "collections": [
