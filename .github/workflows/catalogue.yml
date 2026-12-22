@@ -1,0 +1,101 @@
+name: Catalogue
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      game:
+        description: Optional game id; empty selects all enabled games
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.games.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - id: games
+        env:
+          SELECTED_GAME: ${{ github.event_name == 'workflow_dispatch' && inputs.game || '' }}
+        run: |
+          args=(--feature catalogue)
+          if [[ -n "$SELECTED_GAME" ]]; then args+=(--game "$SELECTED_GAME"); fi
+          matrix="$(node scripts/game_matrix.mjs "${args[@]}")"
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  seed:
+    needs: setup
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: catalogue-${{ matrix.game.id }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.game.repo }}
+          ref: ${{ matrix.game.ref }}
+          path: game
+          ssh-key: ${{ secrets[format('{0}_REPO_DEPLOY_KEY', matrix.game.secretPrefix)] }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: subosito/flutter-action@v2
+        if: matrix.game.toolchain == 'flutter'
+        with:
+          flutter-version: ${{ matrix.game.flutterVersion }}
+          channel: stable
+          cache: true
+      - name: Resolve game dependencies
+        if: matrix.game.toolchain == 'flutter'
+        working-directory: game
+        run: flutter pub get
+      - name: Check Firestore secret
+        id: auth
+        env:
+          FIRESTORE_SA_JSON: ${{ secrets[format('{0}_FIRESTORE_SA_JSON', matrix.game.secretPrefix)] }}
+        run: |
+          if [[ -z "$FIRESTORE_SA_JSON" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Catalogue seed skipped"
+              echo
+              echo "The game Firestore service-account secret is not configured."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Emit and seed catalogue
+        if: steps.auth.outputs.configured == 'true'
+        env:
+          FIRESTORE_SA_JSON: ${{ secrets[format('{0}_FIRESTORE_SA_JSON', matrix.game.secretPrefix)] }}
+          FIRESTORE_PROJECT_ID: ${{ matrix.game.firebaseProjectId }}
+          CATALOGUE_COLLECTION: ${{ matrix.game.catalogue.collection }}
+          EMIT_COMMAND: ${{ matrix.game.catalogue.emitCommand }}
+        run: |
+          set -euo pipefail
+          env -u FIRESTORE_SA_JSON bash -c 'cd game && "$EMIT_COMMAND"' |
+            node scripts/seed_catalogue.mjs \
+              --project "$FIRESTORE_PROJECT_ID" \
+              --collection "$CATALOGUE_COLLECTION"

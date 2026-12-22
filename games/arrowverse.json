@@ -1,0 +1,49 @@
+{
+  "id": "arrowverse",
+  "repo": "winplaybox-yt-playables/arrowverse",
+  "ref": "main",
+  "secretPrefix": "ARROWVERSE",
+  "firebaseProjectId": "arrowverse-72588",
+  "workerName": "arrowverse-api",
+  "toolchain": "flutter",
+  "flutterVersion": "3.38.x",
+  "catalogue": {
+    "enabled": true,
+    "emitCommand": "tool/ops/emit_catalogue.sh",
+    "collection": "competitive_catalogue"
+  },
+  "backup": {
+    "enabled": true,
+    "collections": [
+      "users",
+      "accounts",
+      "account_sync",
+      "usernames",
+      "reports",
+      "entitlements",
+      "purchases",
+      "billing_state",
+      "boards",
+      "competitive_profiles",
+      "competitive_achievements",
+      "competitive_runs",
+      "competitive_boards",
+      "competitive_appeals",
+      "competitive_integrity",
+      "competitive_audit"
+    ],
+    "subcollectionParents": [
+      "boards",
+      "competitive_boards"
+    ],
+    "atomicCollections": [
+      "entitlements",
+      "purchases",
+      "billing_state"
+    ],
+    "retentionDays": 30
+  },
+  "quota": {
+    "enabled": true
+  }
+}

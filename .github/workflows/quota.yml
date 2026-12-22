@@ -1,0 +1,106 @@
+name: Cloudflare quota
+
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+    inputs:
+      game:
+        description: Optional game id; empty selects all quota-enabled games
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.games.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - id: games
+        env:
+          SELECTED_GAME: ${{ github.event_name == 'workflow_dispatch' && inputs.game || '' }}
+        run: |
+          args=(--feature quota)
+          if [[ -n "$SELECTED_GAME" ]]; then args+=(--game "$SELECTED_GAME"); fi
+          matrix="$(node scripts/game_matrix.mjs "${args[@]}")"
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: setup
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: quota-${{ matrix.game.id }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Cloudflare secrets
+        id: auth
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Cloudflare quota check skipped"
+              echo
+              echo "Cloudflare account analytics secrets are not configured."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.auth.outputs.configured == 'true'
+        with:
+          node-version: "22"
+      - name: Query Cloudflare analytics
+        if: steps.auth.outputs.configured == 'true'
+        id: quota
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER_NAME: ${{ matrix.game.workerName }}
+        run: |
+          set +e
+          result="$(node scripts/check_cloudflare_quota.mjs --worker "$WORKER_NAME")"
+          status=$?
+          set -e
+          if [[ "$status" -ne 0 && "$status" -ne 2 ]]; then exit "$status"; fi
+          printf '%s\n' "$result"
+          printf 'status=%s\n' "$status" >> "$GITHUB_OUTPUT"
+      - name: Open or comment on a quota issue
+        if: steps.auth.outputs.configured == 'true' && steps.quota.outputs.status == '2'
+        env:
+          GAME_ID: ${{ matrix.game.id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          date_utc="$(date -u +%Y-%m-%d)"
+          title="[Ops] Cloudflare quota threshold: ${GAME_ID} (${date_utc})"
+          body="$(printf 'Cloudflare usage for game `%s` reached the configured quota threshold on %s UTC.\n\nRun: %s/%s/actions/runs/%s\n' "$GAME_ID" "$date_utc" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+          existing="$(gh issue list --state open --search "${GAME_ID} Cloudflare quota threshold" --json number --jq '.[0].number')"
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
+          exit 1
