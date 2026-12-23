@@ -9,6 +9,12 @@
   "catalogue": {
     "enabled": false
   },
+  "content": {
+    "enabled": true,
+    "buildCommand": "tool/ops/build_content.sh",
+    "signScript": "tool/sign_manifest.mjs",
+    "kvNamespaceId": "09dcfef218114e3f90ea60dea720207c"
+  },
   "backup": {
     "enabled": true,
     "collections": [
