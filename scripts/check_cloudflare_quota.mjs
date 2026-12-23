@@ -34,6 +34,12 @@ export function buildGraphqlQuery(includeKv = false) {
           ) {
             sum { requests }
             quantiles { cpuTimeP99 }
+          }
+          accountRequests: workersInvocationsAdaptive(
+            limit: 100
+            filter: { datetime_geq: $start, datetime_leq: $end }
+          ) {
+            sum { requests }
           }${kvSelection}
         }
       }
@@ -65,6 +71,15 @@ export function evaluateQuotas(usage, threshold = 0.8, quotas = FREE_QUOTAS) {
       unit: 'ms',
     },
   ];
+  // The free request limit is shared by every Worker in the account.
+  if (usage.accountRequests !== undefined) {
+    metrics.push({
+      name: 'Workers requests / day (all games)',
+      used: usage.accountRequests,
+      limit: quotas.workerRequestsPerDay,
+      unit: 'req',
+    });
+  }
   if (usage.kv !== undefined) {
     metrics.push(
       { name: 'KV reads / day', used: usage.kv.read ?? 0, limit: quotas.kvReadsPerDay, unit: 'ops' },
@@ -102,6 +117,12 @@ export function extractUsageFromGraphql(data, includeKv = false) {
     workerRequests,
     workerCpuP99Ms: Math.round((maxCpuP99Us / 1000) * 100) / 100,
   };
+  if (Array.isArray(account.accountRequests)) {
+    usage.accountRequests = account.accountRequests.reduce(
+      (total, row) => total + Number(row?.sum?.requests ?? 0),
+      0,
+    );
+  }
   if (includeKv) {
     const kv = { read: 0, write: 0, delete: 0, list: 0 };
     for (const row of account.kvOperationsAdaptiveGroups ?? []) {
