@@ -260,3 +260,30 @@ test('quota evaluation checks the threshold across requests, CPU, and KV usage',
   assert.equal(calls, 2);
   assert.equal(report.breached, true);
 });
+
+test('quota check alerts when Workers cross the shared request limit only together', async () => {
+  const report = await checkCloudflareQuota({
+    accountId: 'account',
+    apiToken: 'test-token',
+    workerName: 'sample-api',
+    now: new Date('2027-01-02T18:00:00Z'),
+    fetchImpl: async (_url, init) => {
+      const { query } = JSON.parse(init.body);
+      assert.match(query, /accountRequests: workersInvocationsAdaptive\(\s*limit: 100\s*filter: \{ datetime_geq/);
+      return response({
+        data: {
+          viewer: {
+            accounts: [{
+              workersInvocationsAdaptive: [{ sum: { requests: 45_000 }, quantiles: { cpuTimeP99: 1000 } }],
+              accountRequests: [{ sum: { requests: 90_000 } }],
+            }],
+          },
+        },
+      });
+    },
+  });
+  assert.equal(report.breached, true);
+  assert.deepEqual(report.metrics.filter((metric) => metric.breached).map((metric) => metric.name), [
+    'Workers requests / day (all games)',
+  ]);
+});
