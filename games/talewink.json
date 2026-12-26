@@ -1,0 +1,24 @@
+{
+  "id": "talewink",
+  "repo": "winplaybox-yt-playables/talewink",
+  "ref": "main",
+  "secretPrefix": "TALEWINK",
+  "firebaseProjectId": "talewink-wpb",
+  "workerName": "talewink-api",
+  "toolchain": "node",
+  "catalogue": {
+    "enabled": false
+  },
+  "backup": {
+    "enabled": false,
+    "collections": [
+      "requests"
+    ],
+    "subcollectionParents": [],
+    "atomicCollections": [],
+    "retentionDays": 30
+  },
+  "quota": {
+    "enabled": true
+  }
+}

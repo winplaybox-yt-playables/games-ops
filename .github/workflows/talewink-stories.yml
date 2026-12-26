@@ -1,0 +1,60 @@
+name: Talewink stories
+
+# Makes voices, word times and covers for the stories that wait in the Talewink dashboard, and hands them to its Worker.
+# This log is public: it must name no story and show no text that a person sent in.
+on:
+  repository_dispatch:
+    types: [talewink-stories]
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talewink-stories
+
+jobs:
+  make:
+    if: github.ref == 'refs/heads/main' && vars.TALEWINK_API != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      TALEWINK_API: ${{ vars.TALEWINK_API }}
+      PUBLIC_LOG: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: winplaybox-yt-playables/talewink
+          ref: main
+          path: game
+          ssh-key: ${{ secrets.TALEWINK_REPO_DEPLOY_KEY }}
+          persist-credentials: false
+      - name: Count the waiting stories
+        id: wait
+        env:
+          FACTORY_KEY: ${{ secrets.TALEWINK_FACTORY_KEY }}
+        run: python3 game/factory/run.py --count
+      - if: steps.wait.outputs.jobs != '0'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: game/factory/requirements.txt
+      - if: steps.wait.outputs.jobs != '0'
+        uses: actions/cache@v5
+        with:
+          path: game/factory/models
+          key: talewink-models-${{ hashFiles('game/factory/models.sh') }}
+      - name: Install the tools
+        if: steps.wait.outputs.jobs != '0'
+        run: |
+          sudo apt-get install -y -q ffmpeg
+          pip install -q -r game/factory/requirements.txt
+          bash game/factory/models.sh
+      - name: Make the stories
+        if: steps.wait.outputs.jobs != '0'
+        env:
+          FACTORY_KEY: ${{ secrets.TALEWINK_FACTORY_KEY }}
+        run: python3 game/factory/run.py
